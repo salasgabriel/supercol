@@ -10,5 +10,5 @@ button{font-weight:600;cursor:pointer}.p{background:var(--pri);border-color:var(
 .tag{border:1px solid;border-radius:99px;padding:0 9px;font-size:13px;font-weight:600;white-space:nowrap}
 label.k{display:flex;gap:10px;padding:6px 0}label.k input{width:auto;margin:0}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;overflow-x:auto;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
-nav:empty,#m:empty{display:none}nav button{flex:1 0 auto;width:auto;margin:0;border:0;border-radius:0;padding:14px 12px;font-size:14px;color:var(--mut);background:none}nav button.p{color:var(--pri);box-shadow:inset 0 3px var(--pri)}
+nav:empty,#m:empty{display:none}nav button{flex:1 0 auto;width:auto;margin:0;border:0;border-radius:0;padding:14px 12px;font-size:14px;color:var(--mut);background:none}nav button.p{color:var(--pri);background:none;box-shadow:inset 0 3px var(--pri)}
 #m{position:fixed;left:14px;right:14px;bottom:70px;max-width:532px;margin:auto;background:var(--ink);color:var(--bg);padding:12px;border-radius:8px}
