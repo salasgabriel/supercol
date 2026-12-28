@@ -1,5 +1,5 @@
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-const PERMISOS = { pedidos: 'Pedidos y reservas', entradas: 'Entradas', despacho: 'Despacho', historial: 'Historial', config: 'Configurar productos', usuarios: 'Usuarios y permisos' };
+const PERMISOS = { pedidos: 'Pedidos y reservas', entradas: 'Entradas', despacho: 'Despacho', historial: 'Historial', config: 'Configurar productos', usuarios: 'Usuarios y permisos', ajustes: 'Ajustar stock' };
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const msg = t => $('#m').textContent = t || '';
@@ -33,7 +33,7 @@ async function ver() {
   if (actual != tab) return;
   if (error) return msg(error.message);
   lista = data;
-  if (tab == 'Stock') $('#v').innerHTML = data.filter(p => !p.archivado || p.fisico).map(p => `<div class="c"><b>${esc(nom(p))}</b><br>Físico ${p.fisico} · Reservado ${p.reservado} · <b>Disponible ${p.disponible}</b> · Faltante ${p.faltante}</div>`).join('') || 'Todavía no hay productos.';
+  if (tab == 'Stock') { $('#v').innerHTML = `<h2>Stock general</h2><input placeholder="Buscar producto o medida" value="${esc(busca)}" oninput="busca=this.value;pintarStock()"><div id="ls"></div>`; pintarStock(); }
   if (tab == 'Productos') $('#v').innerHTML = '<div class="c"><select id="ti"><option>Colchón</option><option>Sommier</option></select><input id="li" placeholder="Línea o modelo"><input id="me" placeholder="Medida"><button class="p" onclick="alta()">Agregar producto</button></div>' + data.map(p => `<div class="c">${esc(nom(p))}<button onclick="archivar(${p.id},${!p.archivado})">${p.archivado ? 'Reactivar' : 'Archivar'}</button></div>`).join('');
   if (tab == 'Usuarios') $('#v').innerHTML = '<button class="p" onclick="editar()">Nuevo usuario</button>' + data.map((u, i) => `<div class="c"><b>${esc(u.nombre)}</b> (${esc(u.usuario)}) ${u.activo ? '' : '· Desactivado'}<button onclick="editar(${i})">Editar</button></div>`).join('');
 }
@@ -61,3 +61,17 @@ async function guardar(id) {
 }
 db.channel('s').on('postgres_changes', { event: '*', schema: 'public' }, () => yo && tab == 'Stock' && ver()).subscribe();
 iniciar();
+let busca = '';
+function pintarStock() {
+  $('#ls').innerHTML = lista.filter(p => (!p.archivado || p.fisico) && nom(p).toLowerCase().includes(busca.toLowerCase())).map(p => {
+    const d = p.disponible, [k, t] = d <= 0 ? ['no', 'Sin disponible'] : d <= 35 ? ['low', 'Poco stock'] : ['ok', 'Disponible'];
+    return `<div class="c"><b>${esc(nom(p))}</b> <span class="${k}">${t}</span><div class="g"><div><b>${p.fisico}</b><span>Físico</span></div><div><b>${p.reservado}</b><span>Reservado</span></div><div class="${k}"><b>${d}</b><span>Disponible</span></div><div><b>${p.faltante}</b><span>Faltante</span></div></div>${puede('ajustes') ? `<button onclick="ajustar(${p.id})">Ajustar stock</button>` : ''}</div>`;
+  }).join('') || 'No hay productos.';
+}
+function ajustar(id) {
+  const n = prompt('Unidades a sumar o restar (ej.: 3 o -2)');
+  if (n === null) return;
+  if (!Number.isInteger(+n) || !+n) return msg('Cantidad inválida.');
+  const motivo = prompt('Motivo (devolución, dañado, error de carga...)')?.trim();
+  if (motivo) accion('ajustar_stock', { p_producto: id, p_cantidad: +n, p_motivo: motivo }, 'Stock ajustado.');
+}
