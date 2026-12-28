@@ -1,0 +1,105 @@
+let lineas = [], borrador = {}, ocupado = false, prods = [], peds = [];
+const hoy = () => new Date().toLocaleDateString('sv');
+const fecha = d => d.split('-').reverse().join('/');
+const prod = id => prods.find(p => p.id == id);
+const pend = i => i.cantidad - i.reservado - i.despachado;
+const opciones = () => prods.filter(p => !p.archivado).map(p => `<option value="${p.id}">${esc(nom(p))} (disp. ${p.disponible})</option>`).join('');
+const entero = v => Number.isInteger(+v) && +v > 0;
+const etiqueta = o => {
+  const [t, c] = o.items.every(i => i.despachado == i.cantidad) ? ['Completado', '#18794e'] : o.items.some(i => i.despachado) ? ['Parcial', '#a15c00'] : ['Pendiente', '#b4232f'];
+  return `<span style="background:${c};color:#fff;border-radius:99px;padding:1px 9px;font-size:13px">${t}</span>`;
+};
+const cabeza = o => `<b>#${o.id} ${esc(o.cliente)}</b> ${etiqueta(o)}<br>Entrega ${fecha(o.entrega)}`;
+
+async function cargar(conPedidos) {
+  const actual = tab;
+  const s = await db.from('stock').select('*').order('id');
+  const p = conPedidos ? await db.from('pedidos').select('*,items(*)').order('id', { ascending: false }) : { data: [] };
+  if (s.error || p.error) { msg((s.error || p.error).message); return false; }
+  prods = s.data; peds = p.data; return actual == tab;
+}
+// Evita que un doble toque registre dos veces el mismo movimiento
+async function accion(fn, args, texto, despues) {
+  if (ocupado) return;
+  ocupado = true;
+  try {
+    const { error } = await db.rpc(fn, args);
+    if (error) return msg(error.message);
+    despues?.(); await ver(); msg(texto); scrollTo(0, 0);
+  } finally { ocupado = false; }
+}
+const porEntrega = () => [...peds].sort((a, b) => a.entrega.localeCompare(b.entrega) || a.id - b.id);
+
+async function verPedidos() {
+  if (!await cargar(true)) return;
+  let sug = '';
+  for (const p of prods) {
+    let libre = p.disponible, filas = '';
+    for (const o of porEntrega()) for (const i of o.items) {
+      if (i.producto_id != p.id || !pend(i) || libre < 1) continue;
+      const n = Math.min(pend(i), libre); libre -= n;
+      filas += `<p>#${o.id} ${esc(o.cliente)}, ${fecha(o.entrega)}, faltan ${pend(i)}</p><input id="a${i.id}" type="number" min="1" value="${n}"><button onclick="asignarItem(${i.id})">Asignar</button>`;
+    }
+    if (filas) sug += `<div class="c"><b>${esc(nom(p))}</b><br>Hay pedidos pendientes. Libres: ${p.disponible}${filas}</div>`;
+  }
+  const clientes = [...new Set(peds.map(o => o.cliente))].map(c => `<option value="${esc(c)}">`).join('');
+  $('#v').innerHTML = (sug ? '<h2>Sugerencia para asignar</h2>' + sug : '') +
+    `<h2>Pedido nuevo</h2><div class="c"><input id="cli" list="cl" placeholder="Cliente" value="${esc(borrador.cli || '')}"><datalist id="cl">${clientes}</datalist>
+    <label>Fecha de entrega<input id="fe" type="date" value="${borrador.fe || hoy()}"></label><select id="pr">${opciones()}</select><input id="ca" type="number" min="1" placeholder="Cantidad"><button onclick="agregarLinea()">Agregar producto</button>
+    ${lineas.map((l, k) => { const p = prod(l.producto), r = Math.max(0, Math.min(l.cantidad, p.disponible)); return `<p><b>${l.cantidad} × ${esc(nom(p))}</b><br>Se reservan ${r}, pendientes ${l.cantidad - r} <button onclick="quitar(${k})">Quitar</button></p>`; }).join('')}
+    <button class="p" onclick="guardarPedido()">Guardar pedido</button></div><h2>Pedidos</h2>` +
+    peds.map(o => `<div class="c">${cabeza(o)}${o.items.map(i => `<p>${esc(nom(prod(i.producto_id)))}: pedido ${i.cantidad}, reservado ${i.reservado}, pendiente ${pend(i)}, despachado ${i.despachado}</p>`).join('')}</div>`).join('');
+}
+const recordar = () => borrador = { cli: $('#cli').value, fe: $('#fe').value };
+function agregarLinea() {
+  const producto = +$('#pr').value, cantidad = +$('#ca').value;
+  if (!producto || !entero(cantidad)) return msg('Elegí un producto y una cantidad entera.');
+  recordar();
+  const l = lineas.find(l => l.producto == producto);
+  l ? l.cantidad += cantidad : lineas.push({ producto, cantidad });
+  msg(); ver();
+}
+function quitar(k) { recordar(); lineas.splice(k, 1); ver(); }
+function guardarPedido() {
+  recordar();
+  if (!borrador.cli.trim() || !borrador.fe || !lineas.length) return msg('Completá cliente, fecha y al menos un producto.');
+  accion('crear_pedido', { p_cliente: borrador.cli, p_entrega: borrador.fe, p_items: lineas }, 'Pedido guardado.', () => { lineas = []; borrador = {}; });
+}
+function asignarItem(id) {
+  const n = +$('#a' + id).value;
+  if (!entero(n)) return msg('Cantidad inválida.');
+  accion('asignar', { p_item: id, p_cantidad: n }, 'Asignación confirmada.');
+}
+
+async function verEntradas() {
+  if (!await cargar(false)) return;
+  $('#v').innerHTML = `<h2>Ingreso al depósito</h2><div class="c"><select id="pr">${opciones()}</select><input id="ca" type="number" min="1" placeholder="Cantidad"><button class="p" onclick="registrarEntrada()">Registrar entrada</button></div>`;
+}
+function registrarEntrada() {
+  const p = prod($('#pr').value), n = +$('#ca').value;
+  if (!p || !entero(n)) return msg('Elegí un producto y una cantidad entera.');
+  if (confirm(`¿Ingresar ${n} × ${nom(p)}?`)) accion('registrar_entrada', { p_producto: p.id, p_cantidad: n }, p.faltante ? 'Entrada registrada. Ventas tiene pendientes para asignar.' : 'Entrada registrada.');
+}
+
+async function verDespacho() {
+  if (!await cargar(true)) return;
+  $('#v').innerHTML = '<h2>Para despachar</h2>' + (porEntrega().filter(o => o.items.some(i => i.reservado)).map(o => `<div class="c">${cabeza(o)}${o.items.filter(i => i.reservado).map(i => `<label><p>${esc(nom(prod(i.producto_id)))} (reservados ${i.reservado})</p><input type="number" min="0" max="${i.reservado}" value="${i.reservado}" data-o="${o.id}" data-i="${i.id}"></label>`).join('')}<input id="rm${o.id}" placeholder="Número de remito"><button class="p" onclick="confirmarDespacho(${o.id})">Confirmar despacho</button></div>`).join('') || 'No hay reservas para despachar.');
+}
+function confirmarDespacho(id) {
+  const remito = $('#rm' + id).value.trim();
+  const items = [...document.querySelectorAll(`[data-o="${id}"]`)].map(e => ({ item: +e.dataset.i, cantidad: +e.value }));
+  if (!remito) return msg('Falta el número de remito.');
+  if (items.some(x => x.cantidad !== 0 && !entero(x.cantidad))) return msg('Revisá las cantidades.');
+  const salen = items.filter(x => x.cantidad);
+  if (!salen.length) return msg('No hay cantidades para despachar.');
+  const total = salen.reduce((s, x) => s + x.cantidad, 0);
+  if (confirm(`¿Despachar ${total} unidades con remito ${remito}?`)) accion('despachar', { p_pedido: id, p_remito: remito, p_items: salen }, 'Despacho confirmado.');
+}
+
+async function verHistorial() {
+  const { data, error } = await db.from('historial').select('*').order('id', { ascending: false }).limit(100);
+  if (tab != 'Historial') return;
+  if (error) return msg(error.message);
+  $('#v').innerHTML = '<h2>Últimos 100 movimientos</h2>' + (data.map(m => `<div class="c"><b>${esc(m.tipo)}</b>: ${m.cantidad} × ${esc(m.producto)}${m.pedido_id ? `, pedido #${m.pedido_id}` : ''}${m.cliente ? ', ' + esc(m.cliente) : ''}${m.remito ? ', remito ' + esc(m.remito) : ''}<br>${esc(m.autor || '')}, ${new Date(m.fecha).toLocaleString('es-AR')}</div>`).join('') || 'Sin movimientos.');
+}
+const MODULOS = { Pedidos: verPedidos, Entradas: verEntradas, Despacho: verDespacho, Historial: verHistorial };

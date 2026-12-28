@@ -22,11 +22,12 @@ async function entrar() {
   if (error) return msg('No se pudo ingresar. Revisá usuario y contraseña.');
   msg(); iniciar();
 }
-async function salir() { await db.auth.signOut(); tab = 'Stock'; msg(); login(); }
+async function salir() { await db.auth.signOut(); tab = 'Stock'; lineas = []; borrador = {}; msg(); login(); }
 
 async function ver() {
-  const tabs = ['Stock', puede('config') && 'Productos', puede('usuarios') && 'Usuarios'].filter(Boolean);
+  const tabs = ['Stock', puede('pedidos') && 'Pedidos', puede('entradas') && 'Entradas', puede('despacho') && 'Despacho', puede('historial') && 'Historial', puede('config') && 'Productos', puede('usuarios') && 'Usuarios'].filter(Boolean);
   $('#n').innerHTML = tabs.map(t => `<button class="${t == tab ? 'p' : ''}" onclick="tab='${t}';msg();ver()">${t}</button>`).join('') + '<button onclick="salir()">Salir</button>';
+  if (MODULOS[tab]) return MODULOS[tab]();
   const actual = tab;
   const { data, error } = await db.from(actual == 'Usuarios' ? 'perfiles' : 'stock').select('*').order(actual == 'Usuarios' ? 'nombre' : 'id');
   if (actual != tab) return;
