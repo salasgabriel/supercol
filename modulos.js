@@ -1,3 +1,7 @@
+const SVG = d => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICONO = { editar: SVG('M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4'), borrar: SVG('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5') };
+const boton = (icono, titulo, clic, clase = '') => `<button class="ico ${clase}" title="${titulo}" aria-label="${titulo}" onclick="${clic}">${ICONO[icono]}</button>`;
+let filtro = '';
 let lineas = [], borrador = {}, ocupado = false, prods = [], peds = [];
 const hoy = () => new Date().toLocaleDateString('sv');
 const fecha = d => d.split('-').reverse().join('/');
@@ -46,9 +50,9 @@ async function verPedidos() {
   $('#v').innerHTML = (sug ? '<h2>Sugerencia para asignar</h2>' + sug : '') +
     `<h2>Pedido nuevo</h2><div class="c"><input id="cli" list="cl" placeholder="Cliente" value="${esc(borrador.cli || '')}"><datalist id="cl">${clientes}</datalist>
     <label>Fecha de entrega<input id="fe" type="date" value="${borrador.fe || hoy()}"></label><select id="pr">${opciones()}</select><input id="ca" type="number" min="1" placeholder="Cantidad"><button onclick="agregarLinea()">Agregar producto</button>
-    ${lineas.map((l, k) => { const p = prod(l.producto), r = Math.max(0, Math.min(l.cantidad, p.disponible)); return `<p><b>${l.cantidad} × ${esc(nom(p))}</b><br>Se reservan ${r}, pendientes ${l.cantidad - r} <button onclick="quitar(${k})">Quitar</button></p>`; }).join('')}
+    ${lineas.length ? `<table><thead><tr><th>Producto</th><th>Cant.</th><th>Reserva</th><th>Pend.</th><th></th></tr></thead><tbody>${lineas.map((l, k) => { const p = prod(l.producto), r = Math.max(0, Math.min(l.cantidad, p.disponible)); return `<tr><td>${esc(nom(p))}</td><td>${l.cantidad}</td><td>${r}</td><td>${l.cantidad - r}</td><td>${boton('borrar', 'Quitar', `quitar(${k})`, 'no')}</td></tr>`; }).join('')}</tbody></table>` : ''}
     <button class="p" onclick="guardarPedido()">Guardar pedido</button></div><h2>Pedidos</h2>` +
-    peds.map(o => `<div class="c">${cabeza(o)}${o.items.map(i => `<p>${esc(nom(prod(i.producto_id)))}: pedido ${i.cantidad}, reservado ${i.reservado}, pendiente ${pend(i)}, despachado ${i.despachado}</p>`).join('')}${!o.cancelado && o.items.some(i => i.despachado < i.cantidad) ? `<button onclick="editarPedido(${o.id})">Editar</button><button class="no" onclick="cancelarPedido(${o.id})">Cancelar pedido</button>` : ''}</div>`).join('');
+    peds.map(o => `<div class="c">${cabeza(o)}${o.items.map(i => `<p>${esc(nom(prod(i.producto_id)))}: pedido ${i.cantidad}, reservado ${i.reservado}, pendiente ${pend(i)}, despachado ${i.despachado}</p>`).join('')}${!o.cancelado && o.items.some(i => i.despachado < i.cantidad) ? `<div class="acc">${boton('editar', 'Editar pedido', `editarPedido(${o.id})`)}${boton('borrar', 'Cancelar pedido', `cancelarPedido(${o.id})`, 'no')}</div>` : ''}</div>`).join('');
 }
 const recordar = () => borrador = { cli: $('#cli').value, fe: $('#fe').value };
 function agregarLinea() {
@@ -97,10 +101,13 @@ function confirmarDespacho(id) {
 }
 
 async function verHistorial() {
-  const { data, error } = await db.from('historial').select('*').order('id', { ascending: false }).limit(100);
+  let q = db.from('historial').select('*').order('id', { ascending: false }).limit(100);
+  if (filtro) q = q.eq('tipo', filtro);
+  const elegido = filtro, { data, error } = await q;
+  if (elegido != filtro) return;
   if (tab != 'Historial') return;
   if (error) return msg(error.message);
-  $('#v').innerHTML = '<h2>Últimos 100 movimientos</h2>' + (data.map(m => `<div class="c"><b>${esc(m.tipo)}</b>: ${m.cantidad} × ${esc(m.producto)}${m.pedido_id ? `, pedido #${m.pedido_id}` : ''}${m.cliente ? ', ' + esc(m.cliente) : ''}${m.remito ? ', remito ' + esc(m.remito) : ''}${m.detalle ? ' (' + esc(m.detalle) + ')' : ''}<br>${esc(m.autor || '')}, ${new Date(m.fecha).toLocaleString('es-AR')}</div>`).join('') || 'Sin movimientos.');
+  $('#v').innerHTML = `<h2>Historial</h2><select aria-label="Filtrar por tipo" onchange="filtro=this.value;ver()">${[['', 'Todos los movimientos'], ['pedido', 'Pedidos'], ['asignacion', 'Asignaciones'], ['entrada', 'Entradas'], ['despacho', 'Despachos'], ['ajuste', 'Ajustes'], ['edición', 'Ediciones'], ['cancelación', 'Cancelaciones']].map(([v, t]) => `<option value="${v}" ${v == filtro ? 'selected' : ''}>${t}</option>`).join('')}</select><p class="mu">Se muestran hasta 100 movimientos.</p>` + (data.map(m => `<div class="c"><b>${esc(m.tipo)}</b>: ${m.cantidad} × ${esc(m.producto)}${m.pedido_id ? `, pedido #${m.pedido_id}` : ''}${m.cliente ? ', ' + esc(m.cliente) : ''}${m.remito ? ', remito ' + esc(m.remito) : ''}${m.detalle ? ' (' + esc(m.detalle) + ')' : ''}<br>${esc(m.autor || '')}, ${new Date(m.fecha).toLocaleString('es-AR')}</div>`).join('') || 'No hay movimientos de este tipo.');
 }
 const MODULOS = { Pedidos: verPedidos, Entradas: verEntradas, Despacho: verDespacho, Historial: verHistorial };
 function editarPedido(id) {

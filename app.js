@@ -22,7 +22,7 @@ async function entrar() {
   if (error) return msg('No se pudo ingresar. Revisá usuario y contraseña.');
   msg(); iniciar();
 }
-async function salir() { await db.auth.signOut(); tab = 'Stock'; lineas = []; borrador = {}; msg(); login(); }
+async function salir() { await db.auth.signOut(); tab = 'Stock'; filtro = ''; lineas = []; borrador = {}; msg(); login(); }
 
 async function ver() {
   const tabs = ['Stock', puede('pedidos') && 'Pedidos', puede('entradas') && 'Entradas', puede('despacho') && 'Despacho', puede('historial') && 'Historial', puede('config') && 'Productos', puede('usuarios') && 'Usuarios'].filter(Boolean);
@@ -35,7 +35,7 @@ async function ver() {
   lista = data;
   if (tab == 'Stock') { $('#v').innerHTML = `<h2>Stock general</h2><input placeholder="Buscar producto o medida" value="${esc(busca)}" oninput="busca=this.value;pintarStock()"><div id="ls"></div>`; pintarStock(); }
   if (tab == 'Productos') $('#v').innerHTML = '<div class="c"><select id="ti"><option>Colchón</option><option>Sommier</option></select><input id="li" placeholder="Línea o modelo"><input id="me" placeholder="Medida"><button class="p" onclick="alta()">Agregar producto</button></div>' + data.map(p => `<div class="c">${esc(nom(p))}<button onclick="archivar(${p.id},${!p.archivado})">${p.archivado ? 'Reactivar' : 'Archivar'}</button></div>`).join('');
-  if (tab == 'Usuarios') $('#v').innerHTML = '<button class="p" onclick="editar()">Nuevo usuario</button>' + data.map((u, i) => `<div class="c"><b>${esc(u.nombre)}</b> (${esc(u.usuario)}) ${u.activo ? '' : '· Desactivado'}<button onclick="editar(${i})">Editar</button></div>`).join('');
+  if (tab == 'Usuarios') $('#v').innerHTML = '<button class="p" onclick="editar()">Nuevo usuario</button>' + data.map((u, i) => `<div class="c"><b>${esc(u.nombre)}</b> (${esc(u.usuario)}) ${u.activo ? '' : '· Desactivado'}<div class="acc">${boton('editar', 'Editar usuario', `editar(${i})`)}</div></div>`).join('');
 }
 const nom = p => `${p.tipo} ${p.linea} ${p.medida}`;
 async function alta() {
