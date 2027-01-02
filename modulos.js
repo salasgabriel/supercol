@@ -52,7 +52,7 @@ async function verPedidos() {
     <label>Fecha de entrega<input id="fe" type="date" value="${borrador.fe || hoy()}"></label><select id="pr">${opciones()}</select><input id="ca" type="number" min="1" placeholder="Cantidad"><button onclick="agregarLinea()">Agregar producto</button>
     ${lineas.length ? `<table><thead><tr><th>Producto</th><th>Cant.</th><th>Reserva</th><th>Pend.</th><th></th></tr></thead><tbody>${lineas.map((l, k) => { const p = prod(l.producto), r = Math.max(0, Math.min(l.cantidad, p.disponible)); return `<tr><td>${esc(nom(p))}</td><td>${l.cantidad}</td><td>${r}</td><td>${l.cantidad - r}</td><td>${boton('borrar', 'Quitar', `quitar(${k})`, 'no')}</td></tr>`; }).join('')}</tbody></table>` : ''}
     <button class="p" onclick="guardarPedido()">Guardar pedido</button></div><h2>Pedidos</h2>` +
-    peds.map(o => `<div class="c">${cabeza(o)}${o.items.map(i => `<p>${esc(nom(prod(i.producto_id)))}: pedido ${i.cantidad}, reservado ${i.reservado}, pendiente ${pend(i)}, despachado ${i.despachado}</p>`).join('')}${!o.cancelado && o.items.some(i => i.despachado < i.cantidad) ? `<div class="acc">${boton('editar', 'Editar pedido', `editarPedido(${o.id})`)}${boton('borrar', 'Cancelar pedido', `cancelarPedido(${o.id})`, 'no')}</div>` : ''}</div>`).join('');
+    peds.map(o => `<div class="c">${cabeza(o)}<table><thead><tr><th>Producto</th><th>Pedido</th><th>Reserv.</th><th>Pend.</th><th>Desp.</th></tr></thead><tbody>${o.items.map(i => `<tr><td>${esc(nom(prod(i.producto_id)))}</td><td>${i.cantidad}</td><td>${i.reservado}</td><td>${pend(i)}</td><td>${i.despachado}</td></tr>`).join('')}</tbody></table>${!o.cancelado && o.items.some(i => i.despachado < i.cantidad) ? `<div class="acc">${boton('editar', 'Editar pedido', `editarPedido(${o.id})`)}${boton('borrar', 'Cancelar pedido', `cancelarPedido(${o.id})`, 'no')}</div>` : ''}</div>`).join('');
 }
 const recordar = () => borrador = { cli: $('#cli').value, fe: $('#fe').value };
 function agregarLinea() {
@@ -110,21 +110,41 @@ async function verHistorial() {
   $('#v').innerHTML = `<h2>Historial</h2><select aria-label="Filtrar por tipo" onchange="filtro=this.value;ver()">${[['', 'Todos los movimientos'], ['pedido', 'Pedidos'], ['asignacion', 'Asignaciones'], ['entrada', 'Entradas'], ['despacho', 'Despachos'], ['ajuste', 'Ajustes'], ['edición', 'Ediciones'], ['cancelación', 'Cancelaciones']].map(([v, t]) => `<option value="${v}" ${v == filtro ? 'selected' : ''}>${t}</option>`).join('')}</select><p class="mu">Se muestran hasta 100 movimientos.</p>` + (data.map(m => `<div class="c"><b>${esc(m.tipo)}</b>: ${m.cantidad} × ${esc(m.producto)}${m.pedido_id ? `, pedido #${m.pedido_id}` : ''}${m.cliente ? ', ' + esc(m.cliente) : ''}${m.remito ? ', remito ' + esc(m.remito) : ''}${m.detalle ? ' (' + esc(m.detalle) + ')' : ''}<br>${esc(m.autor || '')}, ${new Date(m.fecha).toLocaleString('es-AR')}</div>`).join('') || 'No hay movimientos de este tipo.');
 }
 const MODULOS = { Pedidos: verPedidos, Entradas: verEntradas, Despacho: verDespacho, Historial: verHistorial };
+let edicion;
 function editarPedido(id) {
   const o = peds.find(o => o.id == id);
-  $('#v').innerHTML = `<h2>Editar pedido #${id}</h2><div class="c"><input id="ec" value="${esc(o.cliente)}"><input id="ef" type="date" value="${o.entrega}">${o.items.map(i => `<label>${esc(nom(prod(i.producto_id)))} (despachado ${i.despachado})<input type="number" min="${i.despachado}" value="${i.cantidad}" data-p="${i.producto_id}"></label>`).join('')}<label>Agregar producto<select id="ep"><option value="">Ninguno</option>${opciones()}</select></label><input id="en" type="number" min="1" placeholder="Cantidad a agregar"><button class="p" onclick="guardarEdicion(${id})">Guardar cambios</button><button onclick="msg();ver()">Volver</button></div>`;
-  scrollTo(0, 0);
+  edicion = { id, cli: o.cliente, fe: o.entrega, original: o.items, lineas: o.items.map(i => ({ producto: i.producto_id, cantidad: i.cantidad })) };
+  msg(); pintarEdicion(); scrollTo(0, 0);
 }
-function guardarEdicion(id) {
-  const items = [...document.querySelectorAll('[data-p]')].map(e => ({ producto: +e.dataset.p, cantidad: e.value === '' ? -1 : +e.value }));
-  const p = +$('#ep').value, n = +$('#en').value;
-  if (p) {
-    if (!entero(n)) return msg('Indicá la cantidad a agregar.');
-    const ya = items.find(x => x.producto == p);
-    ya ? ya.cantidad += n : items.push({ producto: p, cantidad: n });
-  }
-  if (items.some(x => !Number.isInteger(x.cantidad) || x.cantidad < 0)) return msg('Revisá las cantidades.');
-  accion('editar_pedido', { p_id: id, p_cliente: $('#ec').value, p_entrega: $('#ef').value, p_items: items }, 'Pedido actualizado.');
+const previo = producto => edicion.original.find(i => i.producto_id == producto) || { cantidad: 0, reservado: 0, despachado: 0 };
+function pintarEdicion() {
+  const filas = edicion.lineas.map((l, k) => {
+    const p = prod(l.producto), i = previo(l.producto);
+    // Misma regla que la base: solo se reserva el aumento, hasta donde alcance
+    const extra = Math.max(0, Math.min(l.cantidad - i.cantidad, p.disponible));
+    const r = Math.max(0, Math.min(i.reservado + extra, l.cantidad - i.despachado));
+    return `<tr><td>${esc(nom(p))}${i.despachado ? `<br><span class="mu">Despachado ${i.despachado}</span>` : ''}</td><td><input type="number" min="${i.despachado || 1}" value="${l.cantidad}" aria-label="Cantidad" onchange="cambiarLinea(${k},this.value)"></td><td>${r}</td><td>${Math.max(0, l.cantidad - r - i.despachado)}</td><td>${i.despachado ? '' : boton('borrar', 'Quitar', `quitarEdicion(${k})`, 'no')}</td></tr>`;
+  }).join('');
+  $('#v').innerHTML = `<h2>Editar pedido #${edicion.id}</h2><div class="c"><input value="${esc(edicion.cli)}" placeholder="Cliente" oninput="edicion.cli=this.value"><label>Fecha de entrega<input type="date" value="${edicion.fe}" onchange="edicion.fe=this.value"></label><select id="pr">${opciones()}</select><input id="ca" type="number" min="1" placeholder="Cantidad"><button onclick="agregarEdicion()">Agregar producto</button><table><thead><tr><th>Producto</th><th>Cant.</th><th>Reserva</th><th>Pend.</th><th></th></tr></thead><tbody>${filas}</tbody></table><div class="acc"><button onclick="msg();ver()">Volver</button><button class="p" onclick="guardarEdicion()">Guardar cambios</button></div></div>`;
+}
+function cambiarLinea(k, v) {
+  const l = edicion.lineas[k], min = previo(l.producto).despachado || 1;
+  if (!entero(v) || +v < min) msg(`La cantidad mínima es ${min}.`); else { l.cantidad = +v; msg(); }
+  pintarEdicion();
+}
+function agregarEdicion() {
+  const producto = +$('#pr').value, cantidad = +$('#ca').value;
+  if (!producto || !entero(cantidad)) return msg('Elegí un producto y una cantidad entera.');
+  const l = edicion.lineas.find(l => l.producto == producto);
+  l ? l.cantidad += cantidad : edicion.lineas.push({ producto, cantidad });
+  msg(); pintarEdicion();
+}
+function quitarEdicion(k) { edicion.lineas.splice(k, 1); msg(); pintarEdicion(); }
+function guardarEdicion() {
+  if (!edicion.cli.trim() || !edicion.fe || !edicion.lineas.length) return msg('Completá cliente, fecha y al menos un producto.');
+  // Los productos quitados se envían con cantidad 0
+  const quitados = edicion.original.filter(i => !edicion.lineas.some(l => l.producto == i.producto_id)).map(i => ({ producto: i.producto_id, cantidad: 0 }));
+  accion('editar_pedido', { p_id: edicion.id, p_cliente: edicion.cli, p_entrega: edicion.fe, p_items: [...edicion.lineas, ...quitados] }, 'Pedido actualizado.');
 }
 function cancelarPedido(id) {
   if (confirm(`¿Cancelar el pedido #${id}? Se liberan sus reservas.`)) accion('cancelar_pedido', { p_id: id }, 'Pedido cancelado.');
